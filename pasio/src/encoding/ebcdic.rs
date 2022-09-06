@@ -157,153 +157,139 @@ const HEX_EBCDIC: &'static [u8; 16] = &[
   0xc3, 0xc4, 0xc5, 0xc6,
 ];
 
-mod prefix {
-  use super::*;
 
-  /// Encodes length into buffer as EBCDIC bytes.
-  pub fn encode<B>(digits: usize, len: usize, buf: &mut B) -> Result<(), EncodeError>
-  where
-    B: BufMut,
-  {
-    if buf.remaining_mut() < digits {
-      return Err(EncodeError::new(digits, buf.remaining_mut()))
-    }
-
-    let mut length = len;
-    let mut encoded = vec![0; digits];
-
-    for i in (0..digits).rev() {
-      encoded[i] = EBCDIC_DIGITS[length as usize % 10];
-      length /= 10;
-    }
-
-    buf.put_slice(&encoded);
-    Ok(())
+/// Encodes length into buffer as EBCDIC bytes.
+pub fn write_prefix<B>(digits: usize, len: usize, buf: &mut B) -> Result<(), EncodeError>
+where
+  B: BufMut,
+{
+  if buf.remaining_mut() < digits {
+    return Err(EncodeError::new(digits, buf.remaining_mut()))
   }
 
+  let mut length = len;
+  let mut encoded = vec![0; digits];
 
-  /// Decodes length from EBCDIC bytes in buffer.
-  pub fn decode<B>(buf: &mut B, len: usize) -> Result<usize, DecodeError> 
-  where
-    B: Buf,
-  {
-    let chunk = buf.chunk();
-    if chunk.len() < len {
-      return Err(DecodeError::new("buffer underflow"));
-    }
+  for i in (0..digits).rev() {
+    encoded[i] = EBCDIC_DIGITS[length as usize % 10];
+    length /= 10;
+  }
 
-    let mut value = 0;
-    for i in 0..len {
-      value = (value * 10) + (chunk[i] & 0x0f) as usize;
-    }
+  buf.put_slice(&encoded);
+  Ok(())
+}
 
-    Ok(value)
+/// Decodes length from EBCDIC bytes in buffer.
+pub fn read_prefix<B>(buf: &mut B, len: usize) -> Result<usize, DecodeError> 
+where
+  B: Buf,
+{
+  let chunk = buf.chunk();
+  if chunk.len() < len {
+    return Err(DecodeError::new("buffer underflow"));
+  }
+
+  let mut value = 0;
+  for i in 0..len {
+    value = (value * 10) + (chunk[i] & 0x0f) as usize;
+  }
+
+  Ok(value)
+}
+
+pub fn write_string<B>(src: &String, dest: &mut B) -> Result<(), EncodeError> 
+where
+  B: BufMut,
+{
+  if dest.remaining_mut() < src.len() {
+    return Err(EncodeError::new(src.len(), dest.remaining_mut()))
+  }
+
+  for &sb in src.as_bytes().iter() {
+    let ebcdic_byte = ASCII_TO_EBCDIC[sb as usize];
+    dest.put_u8(ebcdic_byte);
+  }
+
+  Ok(())
+}
+
+pub fn read_string<B>(src: &mut B, len: usize) -> Result<String, DecodeError> 
+where
+  B: Buf,
+{
+  if src.remaining() < len {
+    return Err(DecodeError::new("buffer underflow"))
+  }
+
+  let mut result = vec![0 as u8; len];
+
+  for i in 0..len {
+    result[i] = EBCDIC_TO_ASCII[src.get_u8() as usize];
+  }
+
+  match std::str::from_utf8(&result) {
+    Ok(val) => Ok(val.to_owned()),
+    Err(err) => Err(DecodeError::new(format!("error in ASCII conversion: {:?}", err)))
   }
 }
 
-mod numeric {
+pub fn encoded_len(size: usize) -> usize {
+  size
 }
 
-mod chars {
-  use super::*;
 
-  pub fn encode<B>(src: &String, dest: &mut B) -> Result<(), EncodeError> 
-  where
-    B: BufMut,
-  {
-    if dest.remaining_mut() < src.len() {
-      return Err(EncodeError::new(src.len(), dest.remaining_mut()))
-    }
-
-    for &sb in src.as_bytes().iter() {
-      let ebcdic_byte = ASCII_TO_EBCDIC[sb as usize];
-      dest.put_u8(ebcdic_byte);
-    }
-
-    Ok(())
+pub fn encode_bytes<B>(src: &[u8], dest: &mut B) -> Result<(), EncodeError> 
+where
+  B: BufMut,
+{
+  if dest.remaining_mut() < encoded_len(src.len()) {
+    return Err(EncodeError::new(encoded_len(src.len()), dest.remaining_mut()));
   }
 
-  pub fn decode<B>(src: &mut B, len: usize) -> Result<String, DecodeError> 
-  where
-    B: Buf,
-  {
-    if src.remaining() < len {
-      return Err(DecodeError::new("buffer underflow"))
-    }
-
-    let mut result = vec![0 as u8; len];
-
-    for i in 0..len {
-      result[i] = EBCDIC_TO_ASCII[src.get_u8() as usize];
-    }
-
-    match std::str::from_utf8(&result) {
-      Ok(val) => Ok(val.to_owned()),
-      Err(err) => Err(DecodeError::new(format!("error in ASCII conversion: {:?}", err)))
-    }
+  for i in 0..src.len() {
+    dest.put_u8(HEX_EBCDIC[(src[i] as usize & 0xf0) >> 4 ]);
+    dest.put_u8(HEX_EBCDIC[(src[i] as usize & 0x0f)]);
   }
 
-  pub fn encoded_len(size: usize) -> usize {
-    size
-  }
+  Ok(())
 }
 
-mod bytes {
-  use super::*;
-
-  pub fn encode<B>(src: &[u8], dest: &mut B) -> Result<(), EncodeError> 
-  where
-    B: BufMut,
-  {
-    if dest.remaining_mut() < encoded_len(src.len()) {
-      return Err(EncodeError::new(encoded_len(src.len()), dest.remaining_mut()));
-    }
-
-    for i in 0..src.len() {
-      dest.put_u8(HEX_EBCDIC[(src[i] as usize & 0xf0) >> 4 ]);
-      dest.put_u8(HEX_EBCDIC[(src[i] as usize & 0x0f)]);
-    }
-
-    Ok(())
+pub fn decode_bytes<B>(src: &mut B, len: usize) -> Result<Vec<u8>, DecodeError> 
+where
+  B: Buf,
+{
+  let chunk = src.chunk();
+  if chunk.len() < encoded_len(len) {
+    return Err(DecodeError::new("buffer underflow"));
   }
 
-  pub fn decode<B>(src: &mut B, len: usize) -> Result<Vec<u8>, DecodeError> 
-  where
-    B: Buf,
-  {
-    let chunk = src.chunk();
-    if chunk.len() < encoded_len(len) {
-      return Err(DecodeError::new("buffer underflow"));
-    }
+  let mut result = vec![0 as u8; len];
 
-    let mut result = vec![0 as u8; len];
+  for i in 0..len {
+    let high = chunk[i * 2];
+    let low = chunk[i * 2 + 1];
 
-    for i in 0..len {
-      let high = chunk[i * 2];
-      let low = chunk[i * 2 + 1];
+    let hi = if high < 0xf0 {
+      10 + high - 0xc0
+    } else {
+      high - 0xf0
+    };
 
-      let hi = if high < 0xf0 {
-        10 + high - 0xc0
-      } else {
-        high - 0xf0
-      };
+    let lo = if low < 0xf0 {
+      10 + low - 0xc0
+    } else {
+      low - 0xf0
+    };
 
-      let lo = if low < 0xf0 {
-        10 + low - 0xc0
-      } else {
-        low - 0xf0
-      };
-
-      result[i] = hi << 4 | lo;
-    }
-
-    Ok(result)
+    result[i] = hi << 4 | lo;
   }
 
-  /// Number of bytes necessary to store given number of source bytes in EBCDIC encoding.
-  pub fn encoded_len(size: usize) -> usize {
-    size * 2
-  }
+  Ok(result)
+}
+
+/// Number of bytes necessary to store given number of source bytes in EBCDIC encoding.
+pub fn encoded_len(size: usize) -> usize {
+  size * 2
 }
 
 #[cfg(test)]
@@ -314,7 +300,7 @@ mod test {
   #[test]
   fn test_prefix_encode() {
     let mut buf = BytesMut::with_capacity(100);
-    assert_eq!(prefix::encode(2, 21, &mut buf), Ok(()));
+    assert_eq!(encode_prefix(2, 21, &mut buf), Ok(()));
     assert_eq!(buf, vec!(0xf2, 0xf1));
   }
 

@@ -1,7 +1,7 @@
 #![allow(
-  clippy::cognitive_complexity,
-  clippy::module_inception,
-  clippy::unreadable_literal
+    clippy::cognitive_complexity,
+    clippy::module_inception,
+    clippy::unreadable_literal
 )]
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -13,10 +13,9 @@ cfg_if! {
     extern crate anyhow;
     extern crate bytes;
     extern crate pasio;
-    extern crate pasio_types; 
+    extern crate pasio_types;
   }
 }
-
 
 #[cfg(test)]
 mod struct_derive;

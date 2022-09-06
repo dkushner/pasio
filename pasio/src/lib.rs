@@ -11,8 +11,8 @@ mod error;
 mod message;
 mod types;
 
-pub use crate::error::EncodeError;
 pub use crate::error::DecodeError;
+pub use crate::error::EncodeError;
 pub use crate::message::Message;
 
 #[cfg(not(feature = "no-recursion-limit"))]

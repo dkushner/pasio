@@ -1,49 +1,5 @@
-[package]
-name = "pasio"
-version = "0.1.0"
-authors = [
-  "David Kushner <root@davidkushner.me>"
-]
-readme = "README.md"
-description = "Building blocks for an ISO 8583 compliant message broker."
-keywords = ["fintech", "iso8583", "credit"]
-categories = ["encoding"]
-edition = "2021"
-
-
 [workspace]
-resolver = "2"
 members = [
-  "pasio-derive",
-  "pasio-types",
-  "tests",
-  "tests-2021"
+  "pasio",
+  "pasio-derive"
 ]
-
-[lib]
-bench = false
-
-[features]
-default = ["pasio-derive", "std"]
-no-recursion-limit = []
-std = []
-
-
-[dependencies]
-bytes = { version = "1", default-features = false }
-pasio-derive = { version = "0.1.0", path = "pasio-derive", optional = true }
-bitmaps = "3"
-
-[dev-dependencies]
-criterion = "0.3"
-env_logger = { version = "0.8", defualt-features = false }
-log = "0.4"
-proptest = "1"
-rand = "0.8"
-
-[profile.bench]
-debug = true
-
-[[bench]]
-name = "lvar"
-harness = false

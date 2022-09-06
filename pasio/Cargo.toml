@@ -1,0 +1,23 @@
+[package]
+name = "pasio"
+version = "0.1.0"
+authors = ["David Kushner <root@davidkushner.me>"]
+build = "build.rs"
+categories = ["encoding"]
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[dependencies]
+pasio_derive = { version = "0.1.0", optional = true, path = "../pasio_derive"}
+
+[dev-dependencies]
+pasio_derive = { version = "0.1.0", path = "../pasio_derive" }
+
+[features]
+default = ["std"]
+derive = ["pasio_derive"]
+std = []
+unstable = []
+alloc = []
+rc = []
