@@ -4,6 +4,7 @@ version = "0.2.0"
 authors = ["David Kushner <root@davidkushner.me>"]
 edition = "2024"
 rust-version = "1.85"
+license = "MIT"
 readme = "README.md"
 repository = "https://github.com/dkushner/pasio"
 description = "Zero-copy ISO 8583 parsing for high-throughput message routers."
