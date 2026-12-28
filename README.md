@@ -42,7 +42,6 @@ assert_eq!(bin, Some(42424242));
 
 An account number is often absent from field 2 on card-present traffic, so this falls back to the
 track in field 35. `examples/route.rs` shows a complete loop.
-[docs/streaming.md](docs/streaming.md) explains why there is no way to route on a partial message.
 
 ## Forwarding with changes
 
