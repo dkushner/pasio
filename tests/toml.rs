@@ -1,0 +1,173 @@
+#![cfg(feature = "toml")]
+
+use std::error::Error;
+
+use pasio::{Dialect, Encoding, LengthUnit, Pad, Prefix, Spec, Tertiary};
+
+const TERMINAL: &str = include_str!("../examples/terminal.toml");
+
+#[track_caller]
+fn same(text: &str, expected: &Spec) {
+  let spec = Spec::from_toml(text).unwrap();
+  assert_eq!(format!("{spec:?}"), format!("{expected:?}"));
+}
+
+#[test]
+fn every_option_matches_the_spec_built_in_code() -> Result<(), Box<dyn Error>> {
+  let dialect = Dialect {
+    mti: Encoding::Ebcdic037,
+    bitmap: Encoding::HexEbcdic,
+    numeric: Encoding::Ascii,
+    text: Encoding::Ebcdic1047,
+    track: Encoding::Ascii,
+    binary: Encoding::HexAscii,
+    prefix: Prefix::HexAscii,
+  };
+  let field = dialect
+    .field("n..11")?
+    .encoding(Encoding::Bcd)
+    .prefix(Prefix::Ebcdic)
+    .pad(Pad::Right)
+    .unit(LengthUnit::WireBytes);
+  let expected = Spec::iso93(dialect)
+    .header(5)
+    .tertiary(Tertiary::InField65)
+    .fixed_secondary(true)
+    .with(32, field)?
+    .with(130, dialect.field("b...255")?)?;
+  let text = r#"
+    standard = "iso93"
+    header = 5
+    tertiary = "in-field-65"
+    fixed-secondary = true
+
+    [dialect]
+    base = "bcd"
+    mti = "ebcdic037"
+    bitmap = "hex-ebcdic"
+    numeric = "ascii"
+    text = "ebcdic1047"
+    track = "ascii"
+    binary = "hex-ascii"
+    prefix = "hex-ascii"
+
+    [fields]
+    130 = "b...255"
+
+    [fields.32]
+    format = "n..11"
+    encoding = "bcd"
+    prefix = "ebcdic"
+    pad = "right"
+    unit = "wire-bytes"
+  "#;
+  same(text, &expected);
+  Ok(())
+}
+
+#[test]
+fn presets_match_the_dialects() {
+  for (name, dialect) in [
+    ("ascii", Dialect::ASCII),
+    ("ascii-binary", Dialect::ASCII_BINARY),
+    ("bcd", Dialect::BCD),
+    ("ebcdic", Dialect::EBCDIC),
+  ] {
+    let text = |standard| format!("standard = '{standard}'\ndialect = '{name}'");
+    same(&text("iso87"), &Spec::iso87(dialect));
+    same(&text("iso93"), &Spec::iso93(dialect));
+    same(&text("none"), &Spec::empty(dialect));
+  }
+}
+
+#[test]
+fn the_example_file_reads_a_published_message() -> Result<(), Box<dyn Error>> {
+  let sample = include_str!("samples/unionpay-0200-bcd.txt");
+  let hex: String = sample
+    .lines()
+    .filter_map(|line| line.strip_prefix("hex "))
+    .collect();
+  let bytes = (0..hex.len())
+    .step_by(2)
+    .map(|at| u8::from_str_radix(&hex[at..at + 2], 16))
+    .collect::<Result<Vec<_>, _>>()?;
+  let spec = Spec::from_toml(TERMINAL)?;
+  let message = spec.parse(&bytes)?;
+  assert_eq!(message.require(22)?.text()?, "021");
+  assert_eq!(message.require(60)?.text()?, "2200000800050");
+  Ok(())
+}
+
+#[test]
+fn mistakes_are_reported_with_their_line() {
+  let head = "standard = 'iso87'\ndialect = 'bcd'\n";
+  for (text, line, message) in [
+    ("dialect = 'bcd'", Some(1), "missing field `standard`"),
+    ("standard = 'iso87'", Some(1), "missing field `dialect`"),
+    ("standard = 'iso86'\ndialect = 'bcd'", Some(1), "iso86"),
+    ("standard = 'iso87'\ndialect = 'morse'", Some(2), "morse"),
+    (
+      "standard = 'iso87'\ndialect = 7",
+      Some(2),
+      "a string or a table",
+    ),
+    (
+      "standard = 'iso87'\ndialect = { base = 'bcd', bitmap = 'ascii' }",
+      Some(2),
+      "`bitmap` holds bytes",
+    ),
+    (
+      "standard = 'iso87'\ndialect = { base = 'bcd', numeric = 'binary' }",
+      Some(2),
+      "`numeric` holds characters",
+    ),
+    (&format!("{head}heather = 5"), Some(3), "heather"),
+    (&format!("{head}header = -1"), Some(3), "-1"),
+    (&format!("{head}header = "), Some(3), ""),
+    (
+      &format!("{head}[fields]\n2 = 'n-19'"),
+      Some(4),
+      "field 2: `n-19`",
+    ),
+    (
+      &format!("{head}[fields]\n2 = 'q 19'"),
+      Some(4),
+      "field 2: `q 19`",
+    ),
+    (&format!("{head}[fields]\n1 = 'n 6'"), Some(4), "2 to 192"),
+    (&format!("{head}[fields]\n193 = 'n 6'"), Some(4), "2 to 192"),
+    (&format!("{head}[fields]\n300 = 'n 6'"), Some(4), "2 to 192"),
+    (&format!("{head}[fields]\n02 = 'n 6'"), Some(4), "2 to 192"),
+    (&format!("{head}[fields]\npan = 'n 6'"), Some(4), "2 to 192"),
+    (
+      &format!("{head}[fields]\n2 = 'n 6'\n2 = 'n 7'"),
+      Some(5),
+      "duplicate",
+    ),
+    (
+      &format!("{head}[fields]\n2 = {{ pad = 'left' }}"),
+      Some(4),
+      "format",
+    ),
+    (
+      &format!("{head}[fields]\n2 = {{ format = 'n 6', pad = 'up' }}"),
+      Some(4),
+      "up",
+    ),
+    (
+      &format!("{head}[fields]\n2 = {{ format = 'n 6', padding = 'left' }}"),
+      Some(4),
+      "padding",
+    ),
+    (
+      &format!("{head}[fields]\n2 = {{ format = 'n 6', encoding = 'binary' }}"),
+      Some(4),
+      "field 2: `n 6` cannot use this encoding",
+    ),
+  ] {
+    let error = Spec::from_toml(text).unwrap_err();
+    assert!(error.to_string().contains(message), "{text}\n{error}");
+    assert_eq!(error.line(), line, "{text}\n{error}");
+    println!("{error}");
+  }
+}

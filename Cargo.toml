@@ -10,8 +10,18 @@ description = "Zero-copy ISO 8583 parsing for high-throughput message routers."
 keywords = ["fintech", "iso8583", "payments", "parser"]
 categories = ["encoding", "parser-implementations", "no-std"]
 
+[package.metadata.docs.rs]
+all-features = true
+
 [lib]
 bench = false
+
+[features]
+toml = ["dep:serde", "dep:toml"]
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }
+toml = { version = "1", default-features = false, features = ["parse", "serde"], optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }

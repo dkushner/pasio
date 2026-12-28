@@ -3,8 +3,8 @@
 Zero-copy ISO 8583 parsing for high-throughput message routers.
 
 A parsed message is an index of field positions over the buffer you received. Nothing is copied or
-decoded until you read it. The library has no dependencies, uses no unsafe code and works without
-the standard library.
+decoded until you read it. The library has no required dependencies, uses no unsafe code and works
+without the standard library.
 
 ## Reading a message
 
@@ -90,6 +90,46 @@ let spec = Spec::iso87(dialect)
 
 Where published 1987 tables disagree, the built in one uses `x+n 8` for fields 28 to 31, `x+n 16`
 for field 97 and eight bytes for field 65.
+
+## Loading a spec from TOML
+
+With the `toml` feature, a spec can come from a file, so changing a format needs no rebuild.
+
+```rust
+# #[cfg(feature = "toml")] {
+use pasio::Spec;
+
+let spec = Spec::from_toml(r#"
+  standard = "iso87"
+  dialect = { base = "bcd", prefix = "binary" }
+  header = 5
+
+  [fields]
+  22 = { format = "n 3", pad = "right" }
+  41 = { format = "ans 8", encoding = "ebcdic1047" }
+  55 = "b...255"
+"#)?;
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+| Key | Values |
+| --- | --- |
+| `standard` | `iso87`, `iso93`, or `none` to define every field yourself. Required |
+| `dialect` | `ascii`, `ascii-binary`, `bcd` or `ebcdic`. Required |
+| `header` | Bytes before the message type |
+| `tertiary` | `absent`, `contiguous` or `in-field-65` |
+| `fixed-secondary` | `true` if the secondary bitmap is always sent |
+| `[fields]` | A format for each field number, added to the standard or replacing part of it |
+
+To change parts of a dialect, write it as a table with a `base` and any of `mti`, `bitmap`,
+`numeric`, `text`, `track`, `binary` and `prefix`. A field written as a table takes a `format` and
+any of `encoding`, `prefix`, `pad` (`left` or `right`) and `unit` (`value` or `wire-bytes`).
+
+Encodings are `ascii`, `ebcdic037`, `ebcdic1047`, `bcd`, `binary`, `hex-ascii` and `hex-ebcdic`.
+Prefixes are `ascii`, `ebcdic`, `bcd`, `binary` and `hex-ascii`.
+
+Unknown keys and values are errors that name the line. `examples/terminal.toml` is a complete file.
 
 ## What is checked
 

@@ -3,6 +3,11 @@ use alloc::vec::Vec;
 /// How the content of a field is represented on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
+#[cfg_attr(
+  feature = "toml",
+  derive(serde::Deserialize),
+  serde(rename_all = "kebab-case")
+)]
 pub enum Encoding {
   /// One ASCII character per byte. Bytes above 127 pass through untouched.
   Ascii,
@@ -23,6 +28,11 @@ pub enum Encoding {
 /// How a length prefix is represented on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
+#[cfg_attr(
+  feature = "toml",
+  derive(serde::Deserialize),
+  serde(rename_all = "kebab-case")
+)]
 pub enum Prefix {
   /// One ASCII digit per byte.
   Ascii,

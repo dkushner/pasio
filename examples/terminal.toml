@@ -1,0 +1,9 @@
+# The format of the UnionPay terminal message in tests/samples.
+
+standard = "iso87"
+dialect = "bcd"
+header = 11
+
+[fields]
+22 = { format = "n 3", pad = "right" }
+60 = { format = "n...999", pad = "right" }
