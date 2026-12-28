@@ -1,0 +1,25 @@
+# A terminal purchase whose bytes and field values are walked through at
+# https://developer.aliyun.com/article/496473 and
+# https://www.cnblogs.com/welkinzz/p/5339642.html
+# The published account number and PIN block may be real, so both are replaced here.
+# Eleven header bytes come first. There is no field 2, so routing needs the track in field 35.
+spec unionpay-0200-bcd
+mti 0200
+hex 60000300006031003107300200302004C020C098110000000000000000010003
+hex 49021000123062258200000000000D1511101000003536383532333134323335
+hex 3231343532363835393233363135360123456789ABCDEF200000000000000000
+hex 13220000080005003637413232393941
+field 3 000000
+field 4 000000000001
+field 11 000349
+field 22 021
+field 25 00
+field 26 12
+field 35 62258200000000000=151110100000
+field 41 56852314
+field 42 235214526859236
+field 49 156
+field 52 0123456789ABCDEF
+field 53 2000000000000000
+field 60 2200000800050
+field 64 3637413232393941

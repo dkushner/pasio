@@ -1,0 +1,8 @@
+# Bytes and expected values: https://github.com/moov-io/iso8583/blob/d2e205770231924454fc851ee50d747927dcbdaf/message_test.go
+# Licence: Apache-2.0
+# The secondary bitmap is always sent, even though bit 1 is clear.
+spec iso87 ascii-fixed-secondary
+mti 0110
+hex 3031313034303030303030303030303030303030303030303030303030303030
+hex 30303030313634323432343234323432343234323432
+field 2 4242424242424242

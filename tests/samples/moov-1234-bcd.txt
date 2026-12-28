@@ -1,0 +1,8 @@
+# Bytes and expected values: https://github.com/moov-io/iso8583/blob/d2e205770231924454fc851ee50d747927dcbdaf/message_test.go, "Pack and Unpack BCD fields"
+# Licence: Apache-2.0
+# An odd packed value behind a four digit packed length.
+spec moov-1234-bcd
+mti 1234
+hex 12346000000000000000456700030890
+field 2 4567
+field 3 890

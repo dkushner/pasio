@@ -1,122 +1,103 @@
-use std::{
-  fmt,
-  borrow::Cow
-};
+use core::fmt;
 
-
-/// An ISO 8583 message decoding error.
-/// 
-/// `DecodeError` indicates that the input buffer does not contain a
-/// valid ISO 8583 message or that the target of the decoding did not
-/// accurately represent the data received over the wire. 
-#[derive(Clone, PartialEq, Eq)]
-pub struct DecodeError {
-  inner: Box<Inner>,
+/// Why a message could not be parsed, read or built.
+///
+/// Field content is never included, so errors are safe to log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Error {
+  kind: ErrorKind,
+  field: u8,
+  offset: u32,
 }
 
-#[derive(Clone, PartialEq, Eq)]
-struct Inner {
-  /// Root cause description.
-  description: Cow<'static, str>,
-  /// Stack of (message, field) name pairs which identifies the
-  /// specific message type and field where decoding failed. The stack
-  /// contains an entry per level of nesting.
-  stack: Vec<(&'static str, &'static str)>,
+/// The category of an [`Error`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ErrorKind {
+  /// The message ends before its fields do.
+  Truncated,
+  /// The message type indicator is not four decimal digits.
+  InvalidMti,
+  /// A hexadecimal bitmap contains something other than hexadecimal digits.
+  InvalidBitmap,
+  /// A length prefix contains something other than digits.
+  InvalidLength,
+  /// A length exceeds the maximum the spec allows.
+  TooLong {
+    /// The declared length.
+    length: u32,
+    /// The largest permitted length.
+    max: u32,
+  },
+  /// The bitmap announces a field the spec does not define, so its end is unknown.
+  UndefinedField,
+  /// Bytes remain after the last field.
+  TrailingData,
+  /// The field is not present.
+  MissingField,
+  /// The content does not match the format in the spec or the requested type.
+  InvalidContent,
+  /// The value does not fit the requested type.
+  Overflow,
+  /// A field definition or field number is not usable.
+  InvalidSpec,
 }
 
-impl DecodeError {
-  #[doc(hidden)]
+impl Error {
   #[cold]
-  pub fn new(description: impl Into<Cow<'static, str>>) -> DecodeError {
-    DecodeError {
-      inner: Box::new(Inner {
-        description: description.into(),
-        stack: Vec::new(),
-      }),
+  pub(crate) fn new(kind: ErrorKind, field: u8, offset: usize) -> Self {
+    let offset = u32::try_from(offset).unwrap_or(u32::MAX);
+    Error {
+      kind,
+      field,
+      offset,
     }
   }
 
-  #[doc(hidden)]
-  pub fn push(&mut self, message: &'static str, field: &'static str) {
-    self.inner.stack.push((message, field))
+  #[cold]
+  pub(crate) fn content(field: u8) -> Self {
+    Error::new(ErrorKind::InvalidContent, field, 0)
+  }
+
+  /// The category of the failure.
+  pub fn kind(&self) -> ErrorKind {
+    self.kind
+  }
+
+  /// The field involved. Zero stands for the header, type indicator, bitmap or framing.
+  pub fn field(&self) -> u8 {
+    self.field
+  }
+
+  /// Where in the buffer parsing stopped. Zero for errors not raised by parsing.
+  pub fn offset(&self) -> usize {
+    self.offset as usize
   }
 }
 
-impl fmt::Debug for DecodeError {
+impl fmt::Display for Error {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.debug_struct("DecodeError")
-      .field("description", &self.inner.description)
-      .field("stack", &self.inner.stack)
-      .finish()
-  }
-}
-
-impl fmt::Display for DecodeError {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.write_str("failed to decode ISO 8583 message: ")?;
-    for &(message, field) in &self.inner.stack {
-      write!(f, "{}.{}: ", message, field)?;
+    match self.kind {
+      ErrorKind::Truncated => f.write_str("message ends too early")?,
+      ErrorKind::InvalidMti => f.write_str("invalid message type indicator")?,
+      ErrorKind::InvalidBitmap => f.write_str("invalid bitmap")?,
+      ErrorKind::InvalidLength => f.write_str("invalid length prefix")?,
+      ErrorKind::TooLong { length, max } => write!(f, "length {length} exceeds maximum {max}")?,
+      ErrorKind::UndefinedField => f.write_str("field is not defined by the spec")?,
+      ErrorKind::TrailingData => f.write_str("unexpected data after the last field")?,
+      ErrorKind::MissingField => f.write_str("field is not present")?,
+      ErrorKind::InvalidContent => f.write_str("content does not match the field format")?,
+      ErrorKind::Overflow => f.write_str("value is out of range")?,
+      ErrorKind::InvalidSpec => f.write_str("invalid field definition")?,
     }
-    f.write_str(&self.inner.description)
-  }
-}
-
-#[cfg(feature = "std")]
-impl std::error::Error for DecodeError {}
-
-#[cfg(feature = "std")]
-impl From<DecodeError> for std::io::Error {
-  fn from(error: DecodeError) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::InvalidData, error)
-  }
-}
-
-/// An ISO 8583 message encoding error.
-/// 
-/// `EncodeError` usually indicates that a message failed to encode because 
-/// the provided buffer had insufficient capacity. Under most conditions, the
-/// actual encoding is infallible.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct EncodeError {
-  required: usize,
-  remaining: usize,
-}
-
-impl EncodeError {
-  pub(crate) fn new(required: usize, remaining: usize) -> EncodeError {
-    EncodeError {
-      required,
-      remaining
+    if self.field > 0 {
+      write!(f, " (field {})", self.field)?;
     }
-  }
-
-  /// Returns the required buffer capacity to encode the message.
-  pub fn required_capacity(&self) -> usize {
-    self.required
-  }
-
-  /// Returns the remaining length in the provided buffer at the time of encoding.
-  pub fn remaining(&self) -> usize {
-    self.remaining
+    if self.offset > 0 {
+      write!(f, " at offset {}", self.offset)?;
+    }
+    Ok(())
   }
 }
 
-impl fmt::Display for EncodeError {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    write!(
-      f,
-      "failed to encode ISO 8583 message; insufficient buffer capacity (required: {}, remaining: {})",
-      self.required, self.remaining
-    )
-  }
-}
-
-#[cfg(feature = "std")]
-impl std::error::Error for EncodeError {}
-
-#[cfg(feature = "std")]
-impl From<EncodeError> for std::io::Error {
-  fn from(error: EncodeError) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::InvalidInput, error)
-  }
-}
+impl core::error::Error for Error {}

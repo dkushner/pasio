@@ -1,49 +1,27 @@
 [package]
 name = "pasio"
-version = "0.1.0"
-authors = [
-  "David Kushner <root@davidkushner.me>"
-]
+version = "0.2.0"
+authors = ["David Kushner <root@davidkushner.me>"]
+edition = "2024"
+rust-version = "1.85"
 readme = "README.md"
-description = "Building blocks for an ISO 8583 compliant message broker."
-keywords = ["fintech", "iso8583", "credit"]
-categories = ["encoding"]
-edition = "2021"
-
-
-[workspace]
-resolver = "2"
-members = [
-  "pasio-derive",
-  "pasio-types",
-  "tests",
-  "tests-2021"
-]
+repository = "https://github.com/dkushner/pasio"
+description = "Zero-copy ISO 8583 parsing for high-throughput message routers."
+keywords = ["fintech", "iso8583", "payments", "parser"]
+categories = ["encoding", "parser-implementations", "no-std"]
 
 [lib]
 bench = false
 
-[features]
-default = ["pasio-derive", "std"]
-no-recursion-limit = []
-std = []
-
-
-[dependencies]
-bytes = { version = "1", default-features = false }
-pasio-derive = { version = "0.1.0", path = "pasio-derive", optional = true }
-bitmaps = "3"
-
 [dev-dependencies]
-criterion = "0.3"
-env_logger = { version = "0.8", defualt-features = false }
-log = "0.4"
-proptest = "1"
-rand = "0.8"
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+proptest = { version = "1", default-features = false, features = ["std"] }
 
 [profile.bench]
 debug = true
+lto = "fat"
+codegen-units = 1
 
 [[bench]]
-name = "lvar"
+name = "parse"
 harness = false

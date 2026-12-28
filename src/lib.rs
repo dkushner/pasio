@@ -1,28 +1,29 @@
-#![doc(html_root_url = "https://docs.rs/pasio/0.1.0")]
-#![cfg_attr(not(feature = "std"), no_std)]
+#![no_std]
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+#![doc = include_str!("../README.md")]
 
-#[doc(hidden)]
-pub extern crate alloc;
+extern crate alloc;
 
-#[doc(hidden)]
-pub mod encoding;
-
+mod draft;
+mod encoding;
 mod error;
+mod field;
+mod framing;
+mod index;
 mod message;
-mod types;
+mod mti;
+mod spec;
+mod tables;
 
-pub use crate::error::EncodeError;
-pub use crate::error::DecodeError;
-pub use crate::message::Message;
+pub use draft::Draft;
+pub use encoding::{Encoding, Prefix};
+pub use error::{Error, ErrorKind};
+pub use field::Field;
+pub use framing::{Frame, Framing};
+pub use message::{Fields, Message};
+pub use mti::{Class, Function, Mti, Origin, Version};
+pub use spec::{Content, Dialect, FieldSpec, Length, LengthUnit, Pad, Spec, Tertiary};
 
-#[cfg(not(feature = "no-recursion-limit"))]
-const RECURSION_LIMIT: u32 = 100;
-
-#[cfg(feature = "pasio-derive")]
-#[allow(unused_imports)]
-#[macro_use]
-extern crate pasio_derive;
-
-#[cfg(feature = "pasio-derive")]
-#[doc(hidden)]
-pub use pasio_derive::*;
+/// The highest field number a message can carry, reached with a tertiary bitmap.
+pub const MAX_FIELD: u8 = 192;
