@@ -168,6 +168,11 @@ pub enum Length {
 
 /// Which end of an odd packed decimal value holds the filler digit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+  feature = "toml",
+  derive(serde::Deserialize),
+  serde(rename_all = "kebab-case")
+)]
 pub enum Pad {
   /// The first digit is filler, so `123` is `01 23`.
   Left,
@@ -177,6 +182,11 @@ pub enum Pad {
 
 /// What a length prefix counts when the value and its wire form differ in size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+  feature = "toml",
+  derive(serde::Deserialize),
+  serde(rename_all = "kebab-case")
+)]
 pub enum LengthUnit {
   /// Digits of a packed value or bytes of a hexadecimal value.
   Value,
@@ -229,6 +239,11 @@ impl FieldSpec {
 
 /// Where a tertiary bitmap, covering fields 129 to 192, is found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(
+  feature = "toml",
+  derive(serde::Deserialize),
+  serde(rename_all = "kebab-case")
+)]
 pub enum Tertiary {
   /// There is none and field 65 is ordinary data.
   #[default]
@@ -236,6 +251,7 @@ pub enum Tertiary {
   /// Directly after the secondary bitmap when bit 65 is set.
   Contiguous,
   /// Among the data elements, in the position of field 65.
+  #[cfg_attr(feature = "toml", serde(rename = "in-field-65"))]
   InField65,
 }
 
