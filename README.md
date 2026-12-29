@@ -9,19 +9,21 @@ without the standard library.
 ## Reading a message
 
 ```rust
-use pasio::{Class, Dialect, Spec};
+use pasio::{Class, Dialect, Error, Spec};
 
-// Build a spec once at startup and share it.
-let spec = Spec::iso87(Dialect::ASCII);
+fn main() -> Result<(), Error> {
+  // Build a spec once at startup and share it.
+  let spec = Spec::iso87(Dialect::ASCII);
 
-let bytes = b"01007000000000000000164242424242424242123456000000000100";
-let message = spec.parse(bytes)?;
+  let bytes = b"01007000000000000000164242424242424242123456000000000100";
+  let message = spec.parse(bytes)?;
 
-assert_eq!(message.mti().class(), Class::Authorization);
-assert_eq!(message.require(2)?.as_str()?, "4242424242424242");
-assert_eq!(message.require(4)?.as_u64()?, 100);
-assert!(message.get(39).is_none());
-# Ok::<(), pasio::Error>(())
+  assert_eq!(message.mti().class(), Class::Authorization);
+  assert_eq!(message.require(2)?.as_str()?, "4242424242424242");
+  assert_eq!(message.require(4)?.as_u64()?, 100);
+  assert!(message.get(39).is_none());
+  Ok(())
+}
 ```
 
 `as_str` never copies and works on ASCII fields. `text`, `bytes`, `as_u64` and `leading_digits`
@@ -30,14 +32,12 @@ work for every encoding.
 ## Routing
 
 ```rust
-# use pasio::{Dialect, Spec};
-# let spec = Spec::iso87(Dialect::ASCII);
-# let bytes = b"01007000000000000000164242424242424242123456000000000100";
-let message = spec.parse(bytes)?;
-let account = message.get(2).or_else(|| message.get(35));
-let bin = account.and_then(|field| field.leading_digits(8));
-assert_eq!(bin, Some(42424242));
-# Ok::<(), pasio::Error>(())
+use pasio::Message;
+
+fn bin(message: &Message) -> Option<u64> {
+  let account = message.get(2).or_else(|| message.get(35))?;
+  account.leading_digits(8)
+}
 ```
 
 An account number is often absent from field 2 on card-present traffic, so this falls back to the
@@ -48,15 +48,13 @@ track in field 35. `examples/route.rs` shows a complete loop.
 Fields you leave alone are copied byte for byte.
 
 ```rust
-# use pasio::{Dialect, Spec};
-# let spec = Spec::iso87(Dialect::ASCII);
-# let bytes = b"01007000000000000000164242424242424242123456000000000100";
-let message = spec.parse(bytes)?;
-let mut forwarded = message.edit();
-forwarded.set(11, "000349")?.set(32, "12345678901")?.remove(4);
-let bytes = forwarded.to_vec();
-# assert!(spec.parse(&bytes).is_ok());
-# Ok::<(), pasio::Error>(())
+use pasio::{Error, Message};
+
+fn forward(message: &Message) -> Result<Vec<u8>, Error> {
+  let mut forwarded = message.edit();
+  forwarded.set(11, "000349")?.set(32, "12345678901")?.remove(4);
+  Ok(forwarded.to_vec())
+}
 ```
 
 If a message carries a MAC in field 64 or 128, changing it invalidates the MAC. Computing a new one
@@ -68,15 +66,16 @@ No two networks agree on the details, so everything can be overridden. Field for
 notation of the standard.
 
 ```rust
-use pasio::{Dialect, Encoding, Pad, Prefix, Spec};
+use pasio::{Dialect, Encoding, Error, Pad, Prefix, Spec};
 
-let dialect = Dialect { prefix: Prefix::Binary, ..Dialect::BCD };
-let spec = Spec::iso87(dialect)
-  .header(5)
-  .with(22, dialect.field("n 3")?.pad(Pad::Right))?
-  .with(41, dialect.field("ans 8")?.encoding(Encoding::Ebcdic1047))?
-  .with(55, dialect.field("b...255")?)?;
-# Ok::<(), pasio::Error>(())
+fn network() -> Result<Spec, Error> {
+  let dialect = Dialect { prefix: Prefix::Binary, ..Dialect::BCD };
+  Spec::iso87(dialect)
+    .header(5)
+    .with(22, dialect.field("n 3")?.pad(Pad::Right))?
+    .with(41, dialect.field("ans 8")?.encoding(Encoding::Ebcdic1047))?
+    .with(55, dialect.field("b...255")?)
+}
 ```
 
 | Concern | Options |
@@ -93,24 +92,18 @@ for field 97 and eight bytes for field 65.
 
 ## Loading a spec from TOML
 
-With the `toml` feature, a spec can come from a file, so changing a format needs no rebuild.
+With the `toml` feature, `Spec::from_toml` builds a spec from the text of a file like this one, so
+changing a format needs no rebuild.
 
-```rust
-# #[cfg(feature = "toml")] {
-use pasio::Spec;
+```toml
+standard = "iso87"
+dialect = { base = "bcd", prefix = "binary" }
+header = 5
 
-let spec = Spec::from_toml(r#"
-  standard = "iso87"
-  dialect = { base = "bcd", prefix = "binary" }
-  header = 5
-
-  [fields]
-  22 = { format = "n 3", pad = "right" }
-  41 = { format = "ans 8", encoding = "ebcdic1047" }
-  55 = "b...255"
-"#)?;
-# }
-# Ok::<(), Box<dyn std::error::Error>>(())
+[fields]
+22 = { format = "n 3", pad = "right" }
+41 = { format = "ans 8", encoding = "ebcdic1047" }
+55 = "b...255"
 ```
 
 | Key | Values |
