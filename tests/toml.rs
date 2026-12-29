@@ -99,6 +99,28 @@ fn the_example_file_reads_a_published_message() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn the_readme_file_matches_the_spec_built_in_code() -> Result<(), Box<dyn Error>> {
+  let readme = include_str!("../README.md");
+  let text: Vec<_> = readme
+    .lines()
+    .skip_while(|line| *line != "```toml")
+    .skip(1)
+    .take_while(|line| *line != "```")
+    .collect();
+  let dialect = Dialect {
+    prefix: Prefix::Binary,
+    ..Dialect::BCD
+  };
+  let expected = Spec::iso87(dialect)
+    .header(5)
+    .with(22, dialect.field("n 3")?.pad(Pad::Right))?
+    .with(41, dialect.field("ans 8")?.encoding(Encoding::Ebcdic1047))?
+    .with(55, dialect.field("b...255")?)?;
+  same(&text.join("\n"), &expected);
+  Ok(())
+}
+
+#[test]
 fn mistakes_are_reported_with_their_line() {
   let head = "standard = 'iso87'\ndialect = 'bcd'\n";
   for (text, line, message) in [
