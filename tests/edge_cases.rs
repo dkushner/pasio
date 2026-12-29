@@ -184,6 +184,22 @@ fn signed_amounts_keep_their_sign_in_every_dialect() -> Result<(), Error> {
 }
 
 #[test]
+fn a_signed_amount_is_one_sign_and_then_digits() {
+  for dialect in [Dialect::ASCII, Dialect::BCD, Dialect::EBCDIC] {
+    let spec = Spec::iso87(dialect);
+    for value in ["", "D", "150", "+150", "D0000C150", "DD0000150", "D150D"] {
+      let mut draft = spec.draft(REQUEST);
+      let error = draft.set(28, value).unwrap_err();
+      assert_eq!(
+        error.kind(),
+        ErrorKind::InvalidContent,
+        "accepted {value:?}"
+      );
+    }
+  }
+}
+
+#[test]
 fn numbers_that_do_not_fit_are_an_error() -> Result<(), Error> {
   let spec = ascii();
   let bytes = spec.draft(REQUEST).set(90, &"9".repeat(42))?.to_vec();
