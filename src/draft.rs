@@ -310,7 +310,7 @@ fn put_text(field: &FieldSpec, value: &str, out: &mut Vec<u8>) -> Result<(), Err
   }
 
   let signed = field.content == Content::SignedNumeric;
-  if signed && !matches!(text.first(), Some(b'C' | b'D')) {
+  if signed && !matches!(&text[..], [b'C' | b'D', digits @ ..] if is_number(digits)) {
     return Err(ErrorKind::InvalidContent);
   }
   let packed = field.encoding == Encoding::Bcd;
@@ -341,6 +341,10 @@ fn put_text(field: &FieldSpec, value: &str, out: &mut Vec<u8>) -> Result<(), Err
   put_length(field, text.len(), text.len(), out)?;
   out.extend(text.iter().map(|c| from_latin1(field.encoding, *c)));
   Ok(())
+}
+
+fn is_number(digits: &[u8]) -> bool {
+  !digits.is_empty() && digits.iter().all(u8::is_ascii_digit)
 }
 
 fn put_packed(field: &FieldSpec, text: &[u8], out: &mut Vec<u8>) -> Result<(), ErrorKind> {
