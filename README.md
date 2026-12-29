@@ -1,18 +1,37 @@
 # pasio
 
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/dkushner/pasio/blob/main/LICENSE)
+[![Crates.io](https://img.shields.io/crates/v/pasio.svg)](https://crates.io/crates/pasio)
+[![Docs.rs](https://img.shields.io/docsrs/pasio.svg)](https://docs.rs/pasio)
+[![Downloads](https://img.shields.io/crates/d/pasio.svg)](https://crates.io/crates/pasio)
+
 Zero-copy ISO 8583 parsing for high-throughput message routers.
 
-A parsed message is an index of field positions over the buffer you received. Nothing is copied or
-decoded until you read it. The library has no required dependencies, uses no unsafe code and works
-without the standard library.
+Pasio finds every field in a message without copying the buffer, and decodes a field only when you
+read it. You can route on a few fields, change some of them and forward the rest untouched.
+
+- Supports ASCII, [EBCDIC] and [packed decimal] messages from the [1987] and [1993] editions.
+- Lets you override any field to match your network, in Rust or in a TOML file.
+- Keeps field content out of errors and debug output, so both are safe to log.
+- Has no required dependencies, uses no unsafe code and works without the standard library.
+
+If you are new to ISO 8583, this free [overview] explains message types, bitmaps and fields. The
+standard itself is sold by ISO.
+
+## Install
+
+```sh
+cargo add pasio
+```
 
 ## Reading a message
+
+A `Spec` describes the message format. Build it once at startup and share it.
 
 ```rust
 use pasio::{Class, Dialect, Error, Spec};
 
 fn main() -> Result<(), Error> {
-  // Build a spec once at startup and share it.
   let spec = Spec::iso87(Dialect::ASCII);
 
   let bytes = b"01007000000000000000164242424242424242123456000000000100";
@@ -26,26 +45,65 @@ fn main() -> Result<(), Error> {
 }
 ```
 
-`as_str` never copies and works on ASCII fields. `text`, `bytes`, `as_u64` and `leading_digits`
-work for every encoding.
+`get` returns an `Option` and `require` returns an error if the field is missing. Read the value
+with the method that suits it:
+
+| Method | Returns |
+| --- | --- |
+| `as_str` | Text borrowed from the buffer, for ASCII fields only |
+| `text` | Text from any encoding, allocating only when it has to convert |
+| `bytes` | Bytes, with hexadecimal fields decoded |
+| `as_u64` | An unsigned number |
+| `as_signed` | A signed amount, where `D` makes it negative |
+| `leading_digits` | The number formed by the first digits, such as a BIN |
+
+> [!IMPORTANT]
+> `parse` checks the structure of a message, not the characters inside its fields. Call `validate`
+> to check those too.
+
+## Reading from a connection
+
+`Framing` splits a stream into messages. Constants cover the common length headers, and you can
+define your own.
+
+```rust
+use pasio::{Error, Framing, Spec};
+
+/// Handles each complete message and returns how many bytes were used.
+fn receive(spec: &Spec, buffer: &[u8]) -> Result<usize, Error> {
+  let mut rest = buffer;
+  while let Some(frame) = Framing::BINARY_2.split(rest)? {
+    if !frame.message.is_empty() {
+      let message = spec.parse(frame.message)?;
+      println!("received {}", message.mti());
+    }
+    rest = frame.rest;
+  }
+  Ok(buffer.len() - rest.len())
+}
+```
+
+Many networks send an empty message as a keepalive, which this example skips.
 
 ## Routing
+
+Routers often choose a destination from the [BIN], the first digits of the account number in field 2.
 
 ```rust
 use pasio::Message;
 
 fn bin(message: &Message) -> Option<u64> {
-  let account = message.get(2).or_else(|| message.get(35))?;
-  account.leading_digits(8)
+  message.get(2)?.leading_digits(8)
 }
 ```
 
-An account number is often absent from field 2 on card-present traffic, so this falls back to the
-track in field 35. `examples/route.rs` shows a complete loop.
+See [examples/route.rs](https://github.com/dkushner/pasio/blob/main/examples/route.rs) for a router
+that receives, routes and forwards messages over TCP.
 
-## Forwarding with changes
+## Changing and forwarding a message
 
-Fields you leave alone are copied byte for byte.
+`edit` starts a modified copy. Fields you leave alone are copied byte for byte, and the bitmaps are
+updated for you.
 
 ```rust
 use pasio::{Error, Message};
@@ -57,13 +115,25 @@ fn forward(message: &Message) -> Result<Vec<u8>, Error> {
 }
 ```
 
-If a message carries a MAC in field 64 or 128, changing it invalidates the MAC. Computing a new one
-is up to you.
+To build a message from scratch, start with `Spec::draft` instead.
+
+> [!WARNING]
+> Changing a message invalidates any message authentication code ([MAC]) it carries in field 64 or
+> 128. Pasio does not compute MACs, so set a new one before forwarding the message.
 
 ## Describing your network
 
-No two networks agree on the details, so everything can be overridden. Field formats use the
-notation of the standard.
+Start from the dialect closest to your network, then override what differs.
+
+| Dialect | Numbers and lengths | Text | Bitmaps and binary fields |
+| --- | --- | --- | --- |
+| `ASCII` | ASCII | ASCII | Hexadecimal |
+| `ASCII_BINARY` | ASCII | ASCII | Raw bytes |
+| `BCD` | Packed decimal | ASCII | Raw bytes |
+| `EBCDIC` | EBCDIC | EBCDIC | Raw bytes |
+
+Field formats use the [notation] of the standard. `n 6` is six digits, and `n..19` is up to 19 digits
+after a two digit length, with one dot for each digit of the length.
 
 ```rust
 use pasio::{Dialect, Encoding, Error, Pad, Prefix, Spec};
@@ -78,22 +148,24 @@ fn network() -> Result<Spec, Error> {
 }
 ```
 
-| Concern | Options |
-| --- | --- |
-| Content | ASCII, EBCDIC 037 and 1047, packed decimal, raw bytes, hexadecimal |
-| Length prefixes | ASCII, EBCDIC, packed, binary, hexadecimal, from one to six digits |
-| Odd packed values | Filler digit first or last |
-| What a length counts | Digits or bytes |
-| Bitmaps | Raw or hexadecimal, always-present secondary, tertiary after the secondary or in field 65 |
-| Framing | Binary, ASCII, hexadecimal and packed lengths, inclusive or not, with reserved bytes |
+This network sends binary lengths and a five byte header. It also pads field 22 on the right, sends
+field 41 in EBCDIC and allows up to 255 bytes in field 55. The
+[documentation](https://docs.rs/pasio) covers every option, including tertiary bitmaps.
 
-Where published 1987 tables disagree, the built in one uses `x+n 8` for fields 28 to 31, `x+n 16`
-for field 97 and eight bytes for field 65.
+> [!NOTE]
+> Published tables for the 1987 edition disagree on field 65. It is one byte in [jPOS] and eight in
+> [pyiso8583]. Pasio uses eight, so override it if your network differs.
 
-## Loading a spec from TOML
+### Loading a spec from TOML
 
-With the `toml` feature, `Spec::from_toml` builds a spec from the text of a file like this one, so
-changing a format needs no rebuild.
+Keep the format in a [TOML] file to change it without rebuilding. Turn on the `toml` feature and pass the
+text of the file to `Spec::from_toml`.
+
+```sh
+cargo add pasio --features toml
+```
+
+This file describes the same network:
 
 ```toml
 standard = "iso87"
@@ -108,46 +180,67 @@ header = 5
 
 | Key | Values |
 | --- | --- |
-| `standard` | `iso87`, `iso93`, or `none` to define every field yourself. Required |
-| `dialect` | `ascii`, `ascii-binary`, `bcd` or `ebcdic`. Required |
-| `header` | Bytes before the message type |
+| `standard` | Required. `iso87`, `iso93`, or `none` to define every field yourself |
+| `dialect` | Required. `ascii`, `ascii-binary`, `bcd` or `ebcdic` |
+| `header` | Number of bytes before the message type |
 | `tertiary` | `absent`, `contiguous` or `in-field-65` |
-| `fixed-secondary` | `true` if the secondary bitmap is always sent |
-| `[fields]` | A format for each field number, added to the standard or replacing part of it |
+| `fixed-secondary` | `true` if every message has a secondary bitmap |
+| `[fields]` | A format for each field number to add or replace |
 
-To change parts of a dialect, write it as a table with a `base` and any of `mti`, `bitmap`,
-`numeric`, `text`, `track`, `binary` and `prefix`. A field written as a table takes a `format` and
-any of `encoding`, `prefix`, `pad` (`left` or `right`) and `unit` (`value` or `wire-bytes`).
+Write `dialect` as a table to change parts of it. It takes a `base` and any of `mti`, `bitmap`,
+`numeric`, `text`, `track`, `binary` and `prefix`.
 
-Encodings are `ascii`, `ebcdic037`, `ebcdic1047`, `bcd`, `binary`, `hex-ascii` and `hex-ebcdic`.
-Prefixes are `ascii`, `ebcdic`, `bcd`, `binary` and `hex-ascii`.
+Write a field as a table to set more than its format:
 
-Unknown keys and values are errors that name the line. `examples/terminal.toml` is a complete file.
+| Key | Values |
+| --- | --- |
+| `format` | Required. The notation described above |
+| `encoding` | `ascii`, `ebcdic037`, `ebcdic1047`, `bcd`, `binary`, `hex-ascii` or `hex-ebcdic` |
+| `prefix` | `ascii`, `ebcdic`, `bcd`, `binary` or `hex-ascii` |
+| `pad` | `left` or `right`, the side that holds the filler digit of an odd packed value |
+| `unit` | What the length counts: `value` for digits or decoded bytes, `wire-bytes` for bytes sent |
 
-## What is checked
+## Limitations
 
-`parse` checks the structure: type, bitmaps, lengths, limits, undefined fields and trailing data. It
-does not check content, since a router usually should not reject what it only passes on. Call
-`validate` for that. Debug output and errors never include field content.
+Pasio does not support:
 
-Not included: BER-TLV inside field 55, subfields, the composite fields of the 2003 edition, and MAC
-or PIN cryptography.
+- The composite fields of the [2003] edition
+- Subfields, including the [BER-TLV] data in field 55
+- [MAC] and [PIN] cryptography
 
 ## Performance
 
-Medians for a 21 field purchase on one core of an i9-14900K under WSL 2, from `cargo bench`:
+Median times for a purchase with 21 fields, on one core of an i9-14900K under WSL 2:
 
 | Operation | ASCII | Packed | EBCDIC |
 | --- | --- | --- | --- |
-| Locate every field | 56 ns | 44 ns | 43 ns |
-| Locate every field and get the BIN | 69 ns | 69 ns | 63 ns |
+| Parse | 56 ns | 44 ns | 43 ns |
+| Parse and read the BIN | 69 ns | 69 ns | 63 ns |
 | Parse, change one field and write | 103 ns | 97 ns | 92 ns |
-| Copy every field into a map of strings | 560 ns | 777 ns | 873 ns |
+| Parse and copy every field into a map of strings | 560 ns | 777 ns | 873 ns |
 
-The last row is what eager decoding into owned values costs with this same parser. It is not a
-measurement of any other library.
+Run `cargo bench` to measure your own hardware.
 
 ## Tests
 
-`cargo test` covers published sample messages, edge cases and randomised input. See
-[tests/samples](tests/samples/README.md) for where the samples come from.
+`cargo test` checks published sample messages, edge cases and random input. The
+[samples](https://github.com/dkushner/pasio/blob/main/tests/samples/README.md) list their sources.
+
+## License
+
+MIT
+
+[1987]: https://www.iso.org/standard/15870.html
+[1993]: https://www.iso.org/standard/15871.html
+[2003]: https://www.iso.org/standard/31628.html
+[BER-TLV]: https://www.itu.int/rec/T-REC-X.690
+[BIN]: https://en.wikipedia.org/wiki/Payment_card_number
+[EBCDIC]: https://en.wikipedia.org/wiki/EBCDIC
+[jPOS]: https://github.com/jpos/jPOS/blob/a865ae4fbe91c25008fc0a7f7749f739d1bebc9a/jpos/src/main/java/org/jpos/iso/packager/ISO87APackager.java#L100
+[MAC]: https://www.iso.org/standard/78305.html
+[notation]: https://en.wikipedia.org/wiki/ISO_8583#Data_elements
+[overview]: https://en.wikipedia.org/wiki/ISO_8583
+[packed decimal]: https://en.wikipedia.org/wiki/Binary-coded_decimal#Packed_BCD
+[PIN]: https://www.iso.org/standard/68669.html
+[pyiso8583]: https://github.com/knovichikhin/pyiso8583/blob/c47271d9bd81261ef16f6f79758af1dcb90488a9/iso8583/specs.py#L265
+[TOML]: https://toml.io/en/
