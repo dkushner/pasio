@@ -18,13 +18,16 @@ use crate::error::{Error, ErrorKind};
 pub struct Framing {
   /// The representation of the length.
   pub prefix: Prefix,
-  /// The size of the length in bytes, at most 4 for binary and 8 otherwise.
+  /// The size of the length in bytes, at most 4 for a binary one and 8 otherwise.
   pub width: u8,
   /// Bytes between the length and the message. They are skipped, and written as zero.
   pub reserved: u8,
   /// Whether the length counts itself and the reserved bytes.
   pub inclusive: bool,
-  /// The largest accepted length. This bounds what a peer can make you buffer.
+  /// A byte that ends each message, such as ETX (`0x03`). The length counts it, but it is not part of
+  /// the message. An empty message has none.
+  pub trailer: Option<u8>,
+  /// The largest accepted message. This bounds what a peer can make you buffer.
   pub max: u32,
 }
 
@@ -55,6 +58,7 @@ impl Framing {
     width: 2,
     reserved: 0,
     inclusive: false,
+    trailer: None,
     max: 65_535,
   };
   /// A four byte big-endian length.
@@ -86,7 +90,10 @@ impl Framing {
 
   /// The largest width that this prefix supports.
   pub(crate) fn widest(&self) -> u8 {
-    if self.prefix == Prefix::Binary { 4 } else { 8 }
+    match self.prefix {
+      Prefix::Binary | Prefix::BinaryLittleEndian => 4,
+      _ => 8,
+    }
   }
 
   /// Takes the first message off a buffer.
@@ -96,8 +103,8 @@ impl Framing {
   ///
   /// # Errors
   ///
-  /// Fails if the length is malformed or too large. The stream cannot be resynchronised
-  /// after that, so close the connection.
+  /// Fails if the length is malformed or too large, or if the trailer is not where the length says.
+  /// The stream cannot be resynchronised after that, so close the connection.
   #[inline]
   pub fn split<'a>(&self, buf: &'a [u8]) -> Result<Option<Frame<'a>>, Error> {
     let width = usize::from(self.width);
@@ -113,6 +120,8 @@ impl Framing {
     if self.inclusive {
       length = length.checked_sub(start as u32).ok_or(invalid)?;
     }
+    let trailer = self.trailer.filter(|_| length > 0);
+    length -= u32::from(trailer.is_some());
     if length > self.max {
       return Err(Error::new(
         ErrorKind::TooLong {
@@ -124,11 +133,18 @@ impl Framing {
       ));
     }
     let end = start + length as usize;
-    let message = buf.get(start..end);
-    Ok(message.map(|message| Frame {
-      message,
-      rest: &buf[end..],
-    }))
+    let Some(message) = buf.get(start..end) else {
+      return Ok(None);
+    };
+    let mut rest = &buf[end..];
+    if let Some(trailer) = trailer {
+      match rest.split_first() {
+        None => return Ok(None),
+        Some((last, after)) if *last == trailer => rest = after,
+        Some(_) => return Err(invalid),
+      }
+    }
+    Ok(Some(Frame { message, rest }))
   }
 
   /// Appends a message with its length in front.
@@ -149,12 +165,11 @@ impl Framing {
     if length > self.max {
       return Err(too_long);
     }
+    let trailer = self.trailer.filter(|_| length > 0);
     let own = u32::from(self.width) + u32::from(self.reserved);
-    let declared = if self.inclusive {
-      length.saturating_add(own)
-    } else {
-      length
-    };
+    let declared = length
+      .saturating_add(u32::from(trailer.is_some()))
+      .saturating_add(if self.inclusive { own } else { 0 });
     let start = out.len();
     if !self.prefix.write(self.width, declared, out) {
       out.truncate(start);
@@ -162,6 +177,7 @@ impl Framing {
     }
     out.resize(out.len() + usize::from(self.reserved), 0);
     out.extend_from_slice(message);
+    out.extend(trailer);
     Ok(())
   }
 }
