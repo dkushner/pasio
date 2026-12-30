@@ -376,7 +376,19 @@ fn framing_variants_round_trip() -> Result<(), Error> {
     prefix: Prefix::Ebcdic,
     ..Framing::ASCII_4
   };
-  let cases: [(Framing, &[u8]); 8] = [
+  let little_endian = Framing {
+    prefix: Prefix::BinaryLittleEndian,
+    ..Framing::BINARY_4
+  };
+  let trailer = Framing {
+    trailer: Some(3),
+    ..Framing::BINARY_2
+  };
+  let inclusive_trailer = Framing {
+    trailer: Some(3),
+    ..inclusive
+  };
+  let cases: [(Framing, &[u8]); 11] = [
     (Framing::BINARY_2, b"\x00\x0b"),
     (Framing::BINARY_4, b"\x00\x00\x00\x0b"),
     (Framing::BINARY_2_RESERVED_2, b"\x00\x0b\x00\x00"),
@@ -385,13 +397,17 @@ fn framing_variants_round_trip() -> Result<(), Error> {
     (Framing::BCD_2, b"\x00\x11"),
     (inclusive, b"\x00\x0f\x00\x00"),
     (ebcdic, b"\xf0\xf0\xf1\xf1"),
+    (little_endian, b"\x0b\x00\x00\x00"),
+    (trailer, b"\x00\x0c"),
+    (inclusive_trailer, b"\x00\x10\x00\x00"),
   ];
   for (framing, prefix) in cases {
     let mut stream = Vec::new();
     framing.write(b"hello world", &mut stream)?;
+    assert_eq!(framing.trailer.is_some(), stream.ends_with(b"\x03"));
     framing.write(b"", &mut stream)?;
     assert!(stream.starts_with(prefix), "{framing:?}");
-    for length in 0..prefix.len() + 11 {
+    for length in 0..stream.len() - prefix.len() {
       assert_eq!(framing.split(&stream[..length])?, None);
     }
     let first = framing.split(&stream)?.unwrap();
@@ -424,6 +440,15 @@ fn framing_rejects_lengths_that_cannot_be_right() {
     Framing::ASCII_4.split(b"00a1").unwrap_err().kind(),
     ErrorKind::InvalidLength
   );
+  let trailer = Framing {
+    trailer: Some(3),
+    ..small
+  };
+  assert_eq!(
+    trailer.split(b"\x00\x03abc").unwrap_err().kind(),
+    ErrorKind::InvalidLength
+  );
+  assert!(trailer.write(&[0; 100], &mut Vec::new()).is_ok());
   assert!(small.write(&[0; 101], &mut Vec::new()).is_err());
   assert!(Framing::BCD_2.write(&[0; 10_000], &mut Vec::new()).is_err());
 }

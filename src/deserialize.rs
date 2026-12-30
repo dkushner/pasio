@@ -290,6 +290,7 @@ struct FramingTable {
   reserved: u8,
   #[serde(default)]
   inclusive: bool,
+  trailer: Option<u8>,
   #[serde(default = "default_max")]
   max: u32,
 }
@@ -299,7 +300,7 @@ fn default_max() -> u32 {
 }
 
 /// Reads the name of a constant, such as `binary-2-reserved-2`, or a table with a `prefix`, a `width`
-/// and any of `reserved`, `inclusive` and `max`.
+/// and any of `reserved`, `inclusive`, `trailer` and `max`.
 ///
 /// Requires the `serde` feature.
 impl<'de> Deserialize<'de> for Framing {
@@ -316,6 +317,7 @@ impl<'de> Deserialize<'de> for Framing {
         width: table.width,
         reserved: table.reserved,
         inclusive: table.inclusive,
+        trailer: table.trailer,
         max: table.max,
       },
     };

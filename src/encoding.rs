@@ -42,6 +42,8 @@ pub enum Prefix {
   Bcd,
   /// Big-endian integer using one byte for every two digits.
   Binary,
+  /// Little-endian integer using one byte for every two digits.
+  BinaryLittleEndian,
   /// ASCII hexadecimal characters.
   HexAscii,
 }
@@ -50,7 +52,7 @@ impl Prefix {
   pub(crate) const fn width(self, digits: u8) -> u8 {
     match self {
       Prefix::Ascii | Prefix::Ebcdic | Prefix::HexAscii => digits,
-      Prefix::Bcd | Prefix::Binary => digits.div_ceil(2),
+      Prefix::Bcd | Prefix::Binary | Prefix::BinaryLittleEndian => digits.div_ceil(2),
     }
   }
 
@@ -67,6 +69,7 @@ impl Prefix {
         .iter()
         .try_fold(0, |n, b| decimal(decimal(n, b >> 4)?, b & 15)),
       Prefix::Binary => Some(bytes.iter().fold(0, |n, b| n << 8 | u32::from(*b))),
+      Prefix::BinaryLittleEndian => Some(bytes.iter().rev().fold(0, |n, b| n << 8 | u32::from(*b))),
       Prefix::HexAscii => bytes
         .iter()
         .try_fold(0, |n, b| Some(n << 4 | u32::from(hex_digit(*b)?))),
@@ -81,9 +84,12 @@ impl Prefix {
         Prefix::Ascii => b'0' + take(&mut value, 10),
         Prefix::Ebcdic => 0xf0 + take(&mut value, 10),
         Prefix::Bcd => take(&mut value, 10) | take(&mut value, 10) << 4,
-        Prefix::Binary => take(&mut value, 256),
+        Prefix::Binary | Prefix::BinaryLittleEndian => take(&mut value, 256),
         Prefix::HexAscii => HEX[usize::from(take(&mut value, 16))],
       };
+    }
+    if self == Prefix::BinaryLittleEndian {
+      out[start..].reverse();
     }
     value == 0
   }
@@ -281,6 +287,7 @@ mod tests {
       Prefix::Ebcdic,
       Prefix::Bcd,
       Prefix::Binary,
+      Prefix::BinaryLittleEndian,
       Prefix::HexAscii,
     ] {
       for value in [0, 7, 10, 99, 100, 255, 999] {

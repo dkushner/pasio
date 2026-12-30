@@ -163,12 +163,13 @@ fn framing_is_a_name_or_a_table() {
     ("'bcd-2'", Framing::BCD_2),
     ("{ prefix = 'binary', width = 2 }", Framing::BINARY_2),
     (
-      "{ prefix = 'ebcdic', width = 8, reserved = 3, inclusive = true, max = 900 }",
+      "{ prefix = 'ebcdic', width = 8, reserved = 3, inclusive = true, trailer = 3, max = 900 }",
       Framing {
         prefix: Prefix::Ebcdic,
         width: 8,
         reserved: 3,
         inclusive: true,
+        trailer: Some(3),
         max: 900,
       },
     ),
@@ -181,6 +182,10 @@ fn framing_is_a_name_or_a_table() {
     ("{ prefix = 'binary' }", "missing field `width`"),
     ("{ prefix = 'binary', width = 0 }", "from 1 to 4"),
     ("{ prefix = 'binary', width = 5 }", "from 1 to 4"),
+    (
+      "{ prefix = 'binary-little-endian', width = 5 }",
+      "from 1 to 4",
+    ),
     ("{ prefix = 'ascii', width = 9 }", "from 1 to 8"),
     ("{ prefix = 'ascii', width = 4, size = 4 }", "size"),
     ("{ prefix = 'ascii', width = 4, max = 0 }", "no room"),

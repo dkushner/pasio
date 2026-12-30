@@ -214,7 +214,7 @@ Write a field as a table to set more than its format:
 | --- | --- |
 | `format` | Required. The notation described above |
 | `encoding` | `ascii`, `ebcdic037`, `ebcdic1047`, `bcd`, `binary`, `hex-ascii` or `hex-ebcdic` |
-| `prefix` | `ascii`, `ebcdic`, `bcd`, `binary` or `hex-ascii` |
+| `prefix` | `ascii`, `ebcdic`, `bcd`, `binary`, `binary-little-endian` or `hex-ascii` |
 | `pad` | `left` or `right`, the side that holds the filler digit of an odd packed value |
 | `unit` | What the length counts: `value` for digits or decoded bytes, `wire-bytes` for bytes sent |
 
@@ -238,11 +238,12 @@ A spec takes the same keys and values as in a file of its own. The framing is on
 
 | Key | Values |
 | --- | --- |
-| `prefix` | Required. `ascii`, `ebcdic`, `bcd`, `binary` or `hex-ascii` |
-| `width` | Required. The size of the length in bytes, at most 4 for `binary` and 8 otherwise |
+| `prefix` | Required. `ascii`, `ebcdic`, `bcd`, `binary`, `binary-little-endian` or `hex-ascii` |
+| `width` | Required. The size of the length in bytes, at most 4 for a binary one and 8 otherwise |
 | `reserved` | Number of bytes between the length and the message |
 | `inclusive` | `true` if the length counts itself and the reserved bytes |
-| `max` | The largest accepted length, 65535 unless you set it |
+| `trailer` | The byte that ends each message, such as `3` for ETX. The length counts it |
+| `max` | The size of the largest accepted message, 65535 unless you set it |
 
 ## Limitations
 
