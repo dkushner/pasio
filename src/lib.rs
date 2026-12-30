@@ -33,8 +33,8 @@
 //!
 //! Both are off by default.
 //!
-//! - `serde` implements `Deserialize` for [`Spec`], so that it can be part of a larger
-//!   configuration, such as a TOML, JSON or YAML file.
+//! - `serde` implements `Deserialize` for [`Spec`] and [`Framing`], so that they can be part of a
+//!   larger configuration, such as a TOML, JSON or YAML file.
 //! - `toml` loads a spec from a TOML file. It includes `serde`. See
 //!   [`Spec::from_toml`](https://docs.rs/pasio/latest/pasio/struct.Spec.html#method.from_toml).
 //!

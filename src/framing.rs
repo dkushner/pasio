@@ -84,6 +84,11 @@ impl Framing {
     ..Self::BINARY_2
   };
 
+  /// The largest width that this prefix supports.
+  pub(crate) fn widest(&self) -> u8 {
+    if self.prefix == Prefix::Binary { 4 } else { 8 }
+  }
+
   /// Takes the first message off a buffer.
   ///
   /// Returns `None` until the whole message is there. An empty message is a keepalive on
@@ -96,8 +101,7 @@ impl Framing {
   #[inline]
   pub fn split<'a>(&self, buf: &'a [u8]) -> Result<Option<Frame<'a>>, Error> {
     let width = usize::from(self.width);
-    let supported = if self.prefix == Prefix::Binary { 4 } else { 8 };
-    if width > supported {
+    if self.width > self.widest() {
       return Err(Error::new(ErrorKind::InvalidSpec, 0, 0));
     }
     let Some(prefix) = buf.get(..width) else {

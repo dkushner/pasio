@@ -2,7 +2,7 @@
 
 use std::error::Error;
 
-use pasio::{Dialect, Encoding, LengthUnit, Pad, Prefix, Spec, Tertiary};
+use pasio::{Dialect, Encoding, Framing, LengthUnit, Pad, Prefix, Spec, Tertiary};
 
 const TERMINAL: &str = include_str!("../examples/terminal.toml");
 
@@ -123,6 +123,7 @@ fn the_readme_file_matches_the_spec_built_in_code() -> Result<(), Box<dyn Error>
 #[derive(Debug, serde::Deserialize)]
 struct Connection {
   address: String,
+  framing: Framing,
   spec: Spec,
 }
 
@@ -130,7 +131,7 @@ struct Connection {
 fn a_spec_can_be_part_of_a_larger_file() {
   let text = |format| {
     format!(
-      "address = 'issuer'\n[spec]\nstandard = 'iso87'\ndialect = 'bcd'\n[spec.fields]\n55 = '{format}'"
+      "address = 'issuer'\nframing = 'bcd-2'\n[spec]\nstandard = 'iso87'\ndialect = 'bcd'\n[spec.fields]\n55 = '{format}'"
     )
   };
   let connection: Connection = toml::from_str(&text("b...255")).unwrap();
@@ -138,11 +139,59 @@ fn a_spec_can_be_part_of_a_larger_file() {
     .with(55, Dialect::BCD.field("b...255").unwrap())
     .unwrap();
   assert_eq!(connection.address, "issuer");
+  assert_eq!(connection.framing, Framing::BCD_2);
   assert_eq!(format!("{:?}", connection.spec), format!("{expected:?}"));
 
   let error = toml::from_str::<Connection>(&text("b-255")).unwrap_err();
   assert!(error.message().contains("field 55: `b-255`"), "{error}");
-  assert!(error.to_string().contains("line 6"), "{error}");
+  assert!(error.to_string().contains("line 7"), "{error}");
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct Stream {
+  framing: Framing,
+}
+
+#[test]
+fn framing_is_a_name_or_a_table() {
+  for (text, framing) in [
+    ("'binary-2'", Framing::BINARY_2),
+    ("'binary-4'", Framing::BINARY_4),
+    ("'binary-2-reserved-2'", Framing::BINARY_2_RESERVED_2),
+    ("'ascii-4'", Framing::ASCII_4),
+    ("'hex-4'", Framing::HEX_4),
+    ("'bcd-2'", Framing::BCD_2),
+    ("{ prefix = 'binary', width = 2 }", Framing::BINARY_2),
+    (
+      "{ prefix = 'ebcdic', width = 8, reserved = 3, inclusive = true, max = 900 }",
+      Framing {
+        prefix: Prefix::Ebcdic,
+        width: 8,
+        reserved: 3,
+        inclusive: true,
+        max: 900,
+      },
+    ),
+  ] {
+    let stream: Stream = toml::from_str(&format!("framing = {text}")).unwrap();
+    assert_eq!(stream.framing, framing, "{text}");
+  }
+  for (text, message) in [
+    ("'binary-3'", "binary-3"),
+    ("{ prefix = 'binary' }", "missing field `width`"),
+    ("{ prefix = 'binary', width = 0 }", "from 1 to 4"),
+    ("{ prefix = 'binary', width = 5 }", "from 1 to 4"),
+    ("{ prefix = 'ascii', width = 9 }", "from 1 to 8"),
+    ("{ prefix = 'ascii', width = 4, size = 4 }", "size"),
+    ("{ prefix = 'ascii', width = 4, max = 0 }", "no room"),
+    (
+      "{ prefix = 'ascii', width = 1, reserved = 8, inclusive = true }",
+      "no room",
+    ),
+  ] {
+    let error = toml::from_str::<Stream>(&format!("framing = {text}")).unwrap_err();
+    assert!(error.message().contains(message), "{text}\n{error}");
+  }
 }
 
 #[test]
