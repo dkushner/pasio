@@ -202,17 +202,29 @@ Write a field as a table to set more than its format:
 
 ### External Layouts
 
-With the `serde` feature, `Spec` implements `Deserialize`, so your own configuration can hold the layout
-of a network. It takes the same keys and values in every self-describing format, such as TOML, JSON or
-YAML.
+With the `serde` feature, `Spec` and `Framing` implement `Deserialize`, so your own configuration can
+hold the layout and framing of a network. They work in every self-describing format, such as TOML, JSON
+or YAML.
 
 ```rust,ignore
 #[derive(serde::Deserialize)]
 struct Connection {
   address: String,
+  framing: pasio::Framing,
   spec: pasio::Spec,
 }
 ```
+
+A spec takes the same keys and values as in a file of its own. The framing is one of the names
+`binary-2`, `binary-4`, `binary-2-reserved-2`, `ascii-4`, `hex-4` and `bcd-2`, or a table:
+
+| Key | Values |
+| --- | --- |
+| `prefix` | Required. `ascii`, `ebcdic`, `bcd`, `binary` or `hex-ascii` |
+| `width` | Required. The size of the length in bytes, at most 4 for `binary` and 8 otherwise |
+| `reserved` | Number of bytes between the length and the message |
+| `inclusive` | `true` if the length counts itself and the reserved bytes |
+| `max` | The largest accepted length, 65535 unless you set it |
 
 ## Limitations
 

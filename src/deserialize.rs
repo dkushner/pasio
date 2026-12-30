@@ -1,6 +1,7 @@
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 use core::fmt;
 use core::marker::PhantomData;
 
@@ -9,7 +10,8 @@ use serde::de::value::MapAccessDeserializer;
 use serde::de::{DeserializeSeed, Deserializer, Error, IntoDeserializer, MapAccess, Visitor};
 
 use crate::{
-  Content, Dialect, Encoding, FieldSpec, LengthUnit, MAX_FIELD, Pad, Prefix, Spec, Tertiary,
+  Content, Dialect, Encoding, FieldSpec, Framing, LengthUnit, MAX_FIELD, Pad, Prefix, Spec,
+  Tertiary,
 };
 
 #[derive(Deserialize)]
@@ -260,5 +262,74 @@ impl<'de> Deserialize<'de> for Spec {
       spec = spec.with(*number, field).map_err(D::Error::custom)?;
     }
     Ok(spec)
+  }
+}
+
+#[derive(Deserialize)]
+enum FramingName {
+  #[serde(rename = "binary-2")]
+  Binary2,
+  #[serde(rename = "binary-4")]
+  Binary4,
+  #[serde(rename = "binary-2-reserved-2")]
+  Binary2Reserved2,
+  #[serde(rename = "ascii-4")]
+  Ascii4,
+  #[serde(rename = "hex-4")]
+  Hex4,
+  #[serde(rename = "bcd-2")]
+  Bcd2,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FramingTable {
+  prefix: Prefix,
+  width: u8,
+  #[serde(default)]
+  reserved: u8,
+  #[serde(default)]
+  inclusive: bool,
+  #[serde(default = "default_max")]
+  max: u32,
+}
+
+fn default_max() -> u32 {
+  Framing::BINARY_2.max
+}
+
+/// Reads the name of a constant, such as `binary-2-reserved-2`, or a table with a `prefix`, a `width`
+/// and any of `reserved`, `inclusive` and `max`.
+///
+/// Requires the `serde` feature.
+impl<'de> Deserialize<'de> for Framing {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    let framing = match Entry::<FramingName, FramingTable>::deserialize(deserializer)? {
+      Entry::Short(FramingName::Binary2) => Framing::BINARY_2,
+      Entry::Short(FramingName::Binary4) => Framing::BINARY_4,
+      Entry::Short(FramingName::Binary2Reserved2) => Framing::BINARY_2_RESERVED_2,
+      Entry::Short(FramingName::Ascii4) => Framing::ASCII_4,
+      Entry::Short(FramingName::Hex4) => Framing::HEX_4,
+      Entry::Short(FramingName::Bcd2) => Framing::BCD_2,
+      Entry::Table(table) => Framing {
+        prefix: table.prefix,
+        width: table.width,
+        reserved: table.reserved,
+        inclusive: table.inclusive,
+        max: table.max,
+      },
+    };
+    if !(1..=framing.widest()).contains(&framing.width) {
+      return Err(D::Error::custom(format!(
+        "the width must be from 1 to {} bytes with this prefix",
+        framing.widest()
+      )));
+    }
+    if framing.write(&[0], &mut Vec::new()).is_err() {
+      return Err(D::Error::custom(
+        "this framing has no room for a message, so raise `width` or `max`",
+      ));
+    }
+    Ok(framing)
   }
 }
