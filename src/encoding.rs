@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 #[cfg_attr(
-  feature = "toml",
+  feature = "serde",
   derive(serde::Deserialize),
   serde(rename_all = "kebab-case")
 )]
@@ -29,7 +29,7 @@ pub enum Encoding {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 #[cfg_attr(
-  feature = "toml",
+  feature = "serde",
   derive(serde::Deserialize),
   serde(rename_all = "kebab-case")
 )]

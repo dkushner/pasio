@@ -24,7 +24,7 @@ standard itself is sold by ISO.
 cargo add pasio
 ```
 
-## Reading a message
+## Reading a Message
 
 A `Spec` describes the message format. Build it once at startup and share it.
 
@@ -61,7 +61,7 @@ with the method that suits it:
 > `parse` checks the structure of a message, not the characters inside its fields. Call `validate`
 > to check those too.
 
-## Reading from a connection
+## Reading from a Connection
 
 `Framing` splits a stream into messages. Constants cover the common length headers, and you can
 define your own.
@@ -100,7 +100,7 @@ fn bin(message: &Message) -> Option<u64> {
 See [examples/route.rs](https://github.com/dkushner/pasio/blob/main/examples/route.rs) for a router
 that receives, routes and forwards messages over TCP.
 
-## Changing and forwarding a message
+## Changing and Forwarding a Message
 
 `edit` starts a modified copy. Fields you leave alone are copied byte for byte, and the bitmaps are
 updated for you.
@@ -121,7 +121,7 @@ To build a message from scratch, start with `Spec::draft` instead.
 > Changing a message invalidates any message authentication code ([MAC]) it carries in field 64 or
 > 128. Pasio does not compute MACs, so set a new one before forwarding the message.
 
-## Describing your network
+## Describing Your Network
 
 Start from the dialect closest to your network, then override what differs.
 
@@ -156,7 +156,7 @@ field 41 in EBCDIC and allows up to 255 bytes in field 55. The
 > Published tables for the 1987 edition disagree on field 65. It is one byte in [jPOS] and eight in
 > [pyiso8583]. Pasio uses eight, so override it if your network differs.
 
-### Loading a spec from TOML
+### Loading a Spec from TOML
 
 Keep the format in a [TOML] file to change it without rebuilding. Turn on the `toml` feature and pass the
 text of the file to `Spec::from_toml`.
@@ -199,6 +199,20 @@ Write a field as a table to set more than its format:
 | `prefix` | `ascii`, `ebcdic`, `bcd`, `binary` or `hex-ascii` |
 | `pad` | `left` or `right`, the side that holds the filler digit of an odd packed value |
 | `unit` | What the length counts: `value` for digits or decoded bytes, `wire-bytes` for bytes sent |
+
+### External Layouts
+
+With the `serde` feature, `Spec` implements `Deserialize`, so your own configuration can hold the layout
+of a network. It takes the same keys and values in every self-describing format, such as TOML, JSON or
+YAML.
+
+```rust,ignore
+#[derive(serde::Deserialize)]
+struct Connection {
+  address: String,
+  spec: pasio::Spec,
+}
+```
 
 ## Limitations
 
