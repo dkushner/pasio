@@ -115,11 +115,29 @@ fn forward(message: &Message) -> Result<Vec<u8>, Error> {
 }
 ```
 
-To build a message from scratch, start with `Spec::draft` instead.
+To build a message from scratch, start with `Spec::draft` instead. `Draft::copy` fills it with fields
+from a message in another format, such as one that came from another network:
+
+```rust
+use pasio::{Error, Message, Spec};
+
+fn convert(message: &Message, spec: &Spec) -> Result<Vec<u8>, Error> {
+  let mut converted = spec.draft(message.mti());
+  for field in message.fields().filter(|field| ![64, 128].contains(&field.number())) {
+    converted.copy(&field)?;
+  }
+  Ok(converted.to_vec())
+}
+```
+
+Copy or set the header yourself if the format has one, because it is zero filled otherwise. A code can
+have another length in another edition of the standard, such as a response code of two digits in 1987
+and three in 1993. `copy` refuses such a field, so set it from your own mapping.
 
 > [!WARNING]
 > Changing a message invalidates any message authentication code ([MAC]) it carries in field 64 or
-> 128. Pasio does not compute MACs, so set a new one before forwarding the message.
+> 128. Pasio does not compute MACs, so set a new one or leave the field out before forwarding the
+> message.
 
 ## Describing Your Network
 

@@ -5,7 +5,9 @@ use core::ops::Range;
 use crate::encoding::{Encoding, from_latin1, hex_digit, write_bytes};
 use crate::error::{Error, ErrorKind};
 use crate::index::bit;
-use crate::{Content, FieldSpec, Length, LengthUnit, MAX_FIELD, Message, Mti, Pad, Spec, Tertiary};
+use crate::{
+  Content, Field, FieldSpec, Length, LengthUnit, MAX_FIELD, Message, Mti, Pad, Spec, Tertiary,
+};
 
 /// A message being built or modified.
 ///
@@ -115,13 +117,72 @@ impl<'a> Draft<'a> {
     })
   }
 
+  /// Copies a field from another message, which may have another spec.
+  ///
+  /// A field that both specs define alike is copied byte for byte. Otherwise its value is written in
+  /// the format of this message, without the spaces that pad a fixed text.
+  ///
+  /// ```
+  /// use pasio::{Dialect, Error, Message, Spec};
+  ///
+  /// /// Writes a message in another format, without the MACs that would no longer match.
+  /// fn convert(message: &Message, spec: &Spec) -> Result<Vec<u8>, Error> {
+  ///   let mut converted = spec.draft(message.mti());
+  ///   for field in message.fields().filter(|field| ![64, 128].contains(&field.number())) {
+  ///     converted.copy(&field)?;
+  ///   }
+  ///   Ok(converted.to_vec())
+  /// }
+  ///
+  /// let (ascii, bcd) = (Spec::iso87(Dialect::ASCII), Spec::iso87(Dialect::BCD));
+  /// let message = ascii.parse(b"08000020000000000000000001")?;
+  /// assert_eq!(convert(&message, &bcd)?, b"\x08\x00\0\x20\0\0\0\0\0\0\0\0\x01");
+  /// # Ok::<(), pasio::Error>(())
+  /// ```
+  ///
+  /// # Errors
+  ///
+  /// Fails if the field is undefined here or its value does not match its format here. Bytes are
+  /// never turned into text, or text into bytes. A number that is shorter than its fixed length here
+  /// also fails, because zeros in front can change the meaning of a code. Use [`Draft::set`] where
+  /// they do not.
+  pub fn copy(&mut self, field: &Field) -> Result<&mut Self, Error> {
+    let number = field.number();
+    let target = self.spec.field(number).copied();
+    if target.as_ref() == Some(field.spec()) {
+      return self.encode(number, |_, out| {
+        out.extend_from_slice(field.wire());
+        Ok(())
+      });
+    }
+    let is_binary = |spec: &FieldSpec| spec.content == Content::Binary;
+    if target.is_some_and(|target| is_binary(&target) != is_binary(field.spec())) {
+      return Err(Error::content(number));
+    }
+    if is_binary(field.spec()) {
+      return self.set_bytes(number, &field.bytes()?);
+    }
+    let text = field.text()?;
+    let value = match is_padded(field.spec()) {
+      true => text.trim_end_matches(' '),
+      false => &text,
+    };
+    if target.is_some_and(|target| needs_zeros(&target, value)) {
+      return Err(Error::content(number));
+    }
+    self.set(number, value)
+  }
+
   fn encode(
     &mut self,
     number: u8,
     put: impl FnOnce(&FieldSpec, &mut Vec<u8>) -> Result<(), ErrorKind>,
   ) -> Result<&mut Self, Error> {
     let error = |kind| Error::new(kind, number, 0);
-    let field = self.spec.field(number).filter(|_| !self.is_bitmap(number));
+    let field = self
+      .spec
+      .field(number)
+      .filter(|_| !self.spec.is_bitmap(number));
     let field = field.ok_or(error(ErrorKind::UndefinedField))?;
     let start = self.arena.len();
     if let Err(kind) = put(field, &mut self.arena) {
@@ -133,13 +194,8 @@ impl<'a> Draft<'a> {
     Ok(self)
   }
 
-  /// Field 65 is written automatically when it announces a tertiary bitmap.
-  fn is_bitmap(&self, number: u8) -> bool {
-    number == 65 && self.spec.tertiary != Tertiary::Absent
-  }
-
   fn change(&mut self, number: u8, value: Option<Range<usize>>) {
-    if !(2..=MAX_FIELD).contains(&number) || self.is_bitmap(number) {
+    if !(2..=MAX_FIELD).contains(&number) || self.spec.is_bitmap(number) {
       return;
     }
     match self
@@ -249,6 +305,31 @@ impl fmt::Debug for Draft<'_> {
   }
 }
 
+/// Whether spaces fill up a shorter value.
+fn is_padded(field: &FieldSpec) -> bool {
+  let is_digits = matches!(
+    field.content,
+    Content::Numeric | Content::SignedNumeric | Content::Binary | Content::Track
+  );
+  matches!(field.length, Length::Fixed(_)) && !is_digits
+}
+
+/// Whether zeros fill up this value.
+fn needs_zeros(field: &FieldSpec, value: &str) -> bool {
+  let is_number = matches!(field.content, Content::Numeric | Content::SignedNumeric);
+  is_number && fixed_size(field).is_some_and(|size| value.len() < size)
+}
+
+/// The size of a fixed text or number, with its sign.
+fn fixed_size(field: &FieldSpec) -> Option<usize> {
+  let Length::Fixed(length) = field.length else {
+    return None;
+  };
+  let is_packed_bytes = field.encoding == Encoding::Bcd && field.unit == LengthUnit::WireBytes;
+  let digits = length as usize * if is_packed_bytes { 2 } else { 1 };
+  Some(digits + usize::from(field.content == Content::SignedNumeric))
+}
+
 fn put_length(
   field: &FieldSpec,
   length: usize,
@@ -314,13 +395,7 @@ fn put_text(field: &FieldSpec, value: &str, out: &mut Vec<u8>) -> Result<(), Err
     return Err(ErrorKind::InvalidContent);
   }
   let packed = field.encoding == Encoding::Bcd;
-  if let Length::Fixed(length) = field.length {
-    let digits_per_unit = if packed && field.unit == LengthUnit::WireBytes {
-      2
-    } else {
-      1
-    };
-    let target = length as usize * digits_per_unit + usize::from(signed);
+  if let Some(target) = fixed_size(field) {
     if text.len() > target {
       return Err(ErrorKind::TooLong {
         length: text.len() as u32,

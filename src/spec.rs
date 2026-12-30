@@ -456,6 +456,12 @@ impl Spec {
     self.fields.get(usize::from(number))?.as_ref()
   }
 
+  /// Whether field 65 announces or holds a tertiary bitmap, which is read and written automatically.
+  #[inline]
+  pub(crate) fn is_bitmap(&self, number: u8) -> bool {
+    number == 65 && self.tertiary != Tertiary::Absent
+  }
+
   #[inline]
   pub(crate) fn layout(&self, number: u8) -> &Layout {
     &self.layouts[usize::from(number)]

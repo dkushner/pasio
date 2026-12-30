@@ -461,3 +461,102 @@ fn removing_a_tertiary_bitmap_field_does_not_lose_later_changes() -> Result<(), 
   assert_eq!(message.require(130)?.as_u64()?, 1234);
   Ok(())
 }
+
+#[test]
+fn copied_fields_keep_their_value_in_every_dialect() -> Result<(), Error> {
+  let dialects = [
+    Dialect::ASCII,
+    Dialect::ASCII_BINARY,
+    Dialect::BCD,
+    Dialect::EBCDIC,
+  ];
+  let specs = dialects.map(Spec::iso87);
+  let mut messages = Vec::new();
+  for spec in &specs {
+    let mut draft = spec.draft(REQUEST);
+    draft.set(2, "4111111111111111111")?.set(4, "1000")?;
+    draft.set(28, "D00000100")?.set(41, "TERM 1")?.set(42, "")?;
+    draft.set(35, "4111111111111111=30121010000000000")?;
+    draft.set(43, "Café Athens")?.set(48, "Café")?;
+    draft.set(52, "0123456789ABCDEF")?;
+    messages.push(draft.to_vec());
+  }
+  for (from, bytes) in specs.iter().zip(&messages) {
+    for (to, expected) in specs.iter().zip(&messages) {
+      let message = from.parse(bytes)?;
+      let mut draft = to.draft(message.mti());
+      for field in message.fields() {
+        draft.copy(&field)?;
+      }
+      assert_eq!(draft.to_vec(), *expected);
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn a_field_is_copied_only_if_its_value_fits() -> Result<(), Error> {
+  let dialect = Dialect::ASCII;
+  let source = Spec::empty(dialect)
+    .with(41, dialect.field("ans 8")?)?
+    .with(48, dialect.field("ans...999")?)?
+    .with(55, dialect.field("b...255")?)?
+    .with(60, dialect.field("n 3")?)?;
+  let mut draft = source.draft(REQUEST);
+  draft.set(41, "TERM 1")?.set(48, "12AB")?;
+  let bytes = draft.set(55, "9F26")?.set(60, "012")?.to_vec();
+  let message = source.parse(&bytes)?;
+
+  let target = Spec::empty(dialect)
+    .with(41, dialect.field("ans..15")?)?
+    .with(48, dialect.field("b...255")?)?
+    .with(55, dialect.field("ans...255")?)?;
+  let mut copy = target.draft(REQUEST);
+  let mut kind = |number| {
+    let copied = copy.copy(&message.require(number).unwrap());
+    copied.map(|_| ()).map_err(|error| error.kind())
+  };
+  assert_eq!(kind(41), Ok(()));
+  assert_eq!(kind(48), Err(ErrorKind::InvalidContent));
+  assert_eq!(kind(55), Err(ErrorKind::InvalidContent));
+  assert_eq!(kind(60), Err(ErrorKind::UndefinedField));
+  let copied = copy.to_vec();
+  let copied = target.parse(&copied)?;
+  assert_eq!(copied.require(41)?.text()?, "TERM 1");
+  assert_eq!(copied.fields().count(), 1);
+  Ok(())
+}
+
+#[test]
+fn a_copied_number_is_not_filled_up_with_zeros() -> Result<(), Error> {
+  let (old, new) = (Spec::iso87(Dialect::ASCII), Spec::iso93(Dialect::ASCII));
+  for code in ["51", "  "] {
+    let bytes = old.draft(REQUEST).set(39, code)?.to_vec();
+    let message = old.parse(&bytes)?;
+    let mut draft = new.draft(REQUEST);
+    let error = draft.copy(&message.require(39)?).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidContent);
+    assert_eq!(draft.to_vec(), new.draft(REQUEST).to_vec());
+  }
+  Ok(())
+}
+
+#[test]
+fn a_tertiary_bitmap_is_not_a_field() -> Result<(), Error> {
+  let dialect = Dialect::ASCII;
+  for tertiary in [Tertiary::Contiguous, Tertiary::InField65] {
+    let spec = Spec::iso87(dialect)
+      .tertiary(tertiary)
+      .with(130, dialect.field("n 4")?)?;
+    let bytes = spec
+      .draft(REQUEST)
+      .set(70, "301")?
+      .set(130, "1234")?
+      .to_vec();
+    let message = spec.parse(&bytes)?;
+    assert!(!message.contains(65) && message.get(65).is_none());
+    let numbers: Vec<_> = message.fields().map(|field| field.number()).collect();
+    assert_eq!(numbers, [70, 130]);
+  }
+  Ok(())
+}

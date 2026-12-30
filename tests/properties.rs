@@ -68,6 +68,15 @@ fn value(spec: &Spec, number: u8, digits: &str) -> Option<String> {
   }
 }
 
+/// Copies every field into a message of another spec that defines all of them.
+fn copied(message: &Message<'_>, spec: &Spec) -> Vec<u8> {
+  let mut draft = spec.draft(message.mti());
+  for field in message.fields() {
+    draft.copy(&field).unwrap();
+  }
+  draft.to_vec()
+}
+
 proptest! {
   #![proptest_config(ProptestConfig::with_cases(2000))]
 
@@ -128,12 +137,12 @@ proptest! {
     let message = spec.parse(&bytes).unwrap();
     let actual: Vec<_> = message
       .fields()
-      .filter(|field| field.number() != 65)
       .map(|field| (field.number(), field.text().unwrap().into_owned()))
       .collect();
     prop_assert_eq!(&actual, &expected);
     prop_assert!(message.validate().is_ok());
     prop_assert_eq!(message.edit().to_vec(), &bytes[..]);
+    prop_assert_eq!(copied(&message, spec), &bytes[..]);
 
     let cut = cut.index(bytes.len());
     prop_assert_eq!(spec.parse(&bytes[..cut]).unwrap_err().kind(), ErrorKind::Truncated);
