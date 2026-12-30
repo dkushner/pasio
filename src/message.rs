@@ -50,14 +50,17 @@ impl<'a> Message<'a> {
   /// Whether a field is present.
   #[inline]
   pub fn contains(&self, number: u8) -> bool {
-    self.index.contains(number)
+    self.index.contains(number) && !self.spec.is_bitmap(number)
   }
 
   /// A field, if present.
   ///
-  /// Bitmaps are not fields, so 1 is always absent.
+  /// Bitmaps are not fields, so 1 is always absent, and so is 65 if the spec has a tertiary bitmap.
   #[inline]
   pub fn get(&self, number: u8) -> Option<Field<'a>> {
+    if self.spec.is_bitmap(number) {
+      return None;
+    }
     Field::locate(self.spec, self.buf, &self.index, number)
   }
 
@@ -75,9 +78,13 @@ impl<'a> Message<'a> {
 
   /// The fields in ascending order.
   pub fn fields(&self) -> Fields<'_, 'a> {
+    let mut present = self.index.present;
+    if self.spec.is_bitmap(65) {
+      present[1] &= !(1 << 63);
+    }
     Fields {
       message: self,
-      numbers: Bits::new(self.index.present),
+      numbers: Bits::new(present),
     }
   }
 
