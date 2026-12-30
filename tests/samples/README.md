@@ -1,4 +1,4 @@
-# Sample messages
+# Sample Messages
 
 Every sample states where its bytes and its expected values come from. The expected values were
 published by the source, not produced by this library.
@@ -13,7 +13,7 @@ published by the source, not produced by this library.
 | `moov-1234-bcd` | An odd packed value and a packed length |
 | `unionpay-0200-bcd` | A terminal message with a TPDU, packed track data and both filler positions |
 
-## IBM and BSI test data
+## IBM and BSI Test Data
 
 [DFDLSchemas/ISO8583](https://github.com/DFDLSchemas/ISO8583) publishes messages in which all 128
 fields are present, for the 1987 and 1993 editions, together with their expected contents. The

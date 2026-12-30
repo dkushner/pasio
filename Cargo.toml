@@ -18,7 +18,8 @@ all-features = true
 bench = false
 
 [features]
-toml = ["dep:serde", "dep:toml"]
+serde = ["dep:serde"]
+toml = ["serde", "dep:toml"]
 
 [dependencies]
 serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }

@@ -120,6 +120,31 @@ fn the_readme_file_matches_the_spec_built_in_code() -> Result<(), Box<dyn Error>
   Ok(())
 }
 
+#[derive(Debug, serde::Deserialize)]
+struct Connection {
+  address: String,
+  spec: Spec,
+}
+
+#[test]
+fn a_spec_can_be_part_of_a_larger_file() {
+  let text = |format| {
+    format!(
+      "address = 'issuer'\n[spec]\nstandard = 'iso87'\ndialect = 'bcd'\n[spec.fields]\n55 = '{format}'"
+    )
+  };
+  let connection: Connection = toml::from_str(&text("b...255")).unwrap();
+  let expected = Spec::iso87(Dialect::BCD)
+    .with(55, Dialect::BCD.field("b...255").unwrap())
+    .unwrap();
+  assert_eq!(connection.address, "issuer");
+  assert_eq!(format!("{:?}", connection.spec), format!("{expected:?}"));
+
+  let error = toml::from_str::<Connection>(&text("b-255")).unwrap_err();
+  assert!(error.message().contains("field 55: `b-255`"), "{error}");
+  assert!(error.to_string().contains("line 6"), "{error}");
+}
+
 #[test]
 fn mistakes_are_reported_with_their_line() {
   let head = "standard = 'iso87'\ndialect = 'bcd'\n";

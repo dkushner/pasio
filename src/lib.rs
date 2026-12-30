@@ -18,7 +18,7 @@
 //! # Ok::<(), pasio::Error>(())
 //! ```
 //!
-//! # Where to start
+//! # Where to Start
 //!
 //! - [`Spec`] and [`Dialect`] describe a network, starting from the 1987 or 1993 edition.
 //! - [`Message`] and [`Field`] read what was parsed.
@@ -31,7 +31,11 @@
 //!
 //! # Features
 //!
-//! - `toml` loads a spec from a TOML file. It is off by default. See
+//! Both are off by default.
+//!
+//! - `serde` implements `Deserialize` for [`Spec`], so that it can be part of a larger
+//!   configuration, such as a TOML, JSON or YAML file.
+//! - `toml` loads a spec from a TOML file. It includes `serde`. See
 //!   [`Spec::from_toml`](https://docs.rs/pasio/latest/pasio/struct.Spec.html#method.from_toml).
 //!
 //! The [README](https://github.com/dkushner/pasio#readme) covers routing, forwarding and the TOML
@@ -39,6 +43,8 @@
 
 extern crate alloc;
 
+#[cfg(feature = "serde")]
+mod deserialize;
 mod draft;
 mod encoding;
 mod error;
